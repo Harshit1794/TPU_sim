@@ -1,0 +1,29 @@
+# ---- generated simulation runs (sim/run_sim.ps1) ----
+sim/work/
+
+# ---- generated Vivado project (vivado/create_project.tcl) ----
+vivado/build/
+
+# ---- Vivado / xsim droppings ----
+.Xil/
+xsim.dir/
+*.jou
+*.log
+*.pb
+*.wdb
+*.str
+*.backup.*
+webtalk*
+usage_statistics_webtalk.*
+vivado_pid*.str
+
+# ---- Python (next milestone) ----
+__pycache__/
+*.pyc
+.venv/
+.ipynb_checkpoints/
+
+# ---- OS / editor ----
+.DS_Store
+Thumbs.db
+.vscode/
