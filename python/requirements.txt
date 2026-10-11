@@ -1,0 +1,4 @@
+# GestureTPU Python tools (python/). Install with:
+#   python -m pip install -r python/requirements.txt
+numpy>=1.26
+matplotlib>=3.8   # also pulls in pillow, used to write the GIF animations

@@ -14,13 +14,19 @@ the FPGA over UART and shows the result on an I2C OLED + 16x2 LCD. Simulation de
 
 ## Read first
 - `architecture_vivado.md`: full architecture, memory map, FSM, cycle counts, how to run and verify.
+- `TPU_explained.md`: concept walkthrough for the student (TPU basics → quantisation → dataflow, with real trace numbers).
+  `vivaprep1.md`: viva Q&A. If you change numbers (cycles, accuracy, m0/shift), update both docs.
 - `logs/` : one log per session (`logN.md`), and the **latest log ends with the plan for the next prompt**.
 
 ## Commands (PowerShell, repo root)
 ```powershell
-powershell -ExecutionPolicy Bypass -File sim\run_all.ps1                       # regression, must say ALL 6 RUNS PASSED
+powershell -ExecutionPolicy Bypass -File sim\run_all.ps1                       # regression, must say ALL 8 RUNS PASSED
 powershell -ExecutionPolicy Bypass -File sim\run_sim.ps1 -Test tb_tpu_core -N 8 # one TB (-Gui, -NoWaves, -Quiet)
 vivado -mode batch -source vivado/create_project.tcl                           # GUI project in vivado/build/
+python -m pip install -r python/requirements.txt                               # numpy, matplotlib (+pillow)
+python python/build_all.py              # synth data -> train -> quantise -> golden -> mem/*.hex (seeded, ~10 s)
+python python/visualize_wavefront.py    # GIFs/PNG from sim/work/tb_tpu_core_trained_N4/pe_trace.csv
+python python/golden_model.py --explain 10   # integer trace of one test gesture
 ```
 Vivado 2025.1 is at `C:\Xilinx\2025.1\Vivado\bin` (not on PATH; the scripts find it).
 
@@ -33,8 +39,11 @@ Vivado 2025.1 is at `C:\Xilinx\2025.1\Vivado\bin` (not on PATH; the scripts find
 - New RTL file → add it to `sim/rtl_files.f` (compile order; the GUI project script reads it too).
 - New testbench → `tb/tb_<name>.sv` with `parameter int N = 4`, self-checking via `tpu_ref_pkg::check()`,
   ending in `report()` (prints `*** TEST PASSED ***`). Add it to `sim/run_all.ps1`.
-- Bit-exactness contract: RTL == `tb/common/tpu_ref_pkg.sv` == (future) Python golden model. Requant formula and the
+- Bit-exactness contract: RTL == `tb/common/tpu_ref_pkg.sv` == `python/golden_model.py`. Requant formula and the
   weight/bias/layer-descriptor memory layout are specified in `architecture_vivado.md` §6. Don't change them silently.
+- Python: shared constants only in `python/gtpu_common.py`; every script has a header docstring; numpy only (no torch);
+  everything seeded. Generated artefacts: `data/`, `mem/*.hex`, `docs/figures/` (committed, regenerate with `build_all.py`).
+  After any Python change: `build_all.py` then `run_all.ps1` (weights and `test_golden.hex` must come from the same model).
 
 ## Known gotchas
 - xelab via `.bat`: `N=4` on the command line breaks (cmd splits at `=`), so `run_sim.ps1` uses an options file.
@@ -42,6 +51,11 @@ Vivado 2025.1 is at `C:\Xilinx\2025.1\Vivado\bin` (not on PATH; the scripts find
 - xsim: pass queue `pop_front()` results via a local variable before calling a function with a wider argument.
 - If GUI "Run Simulation" fails with `Spawn failed`, clear env var `NoDefaultCurrentDirectoryInExePath`.
 - Synthesis: meets 50 MHz, not 100 MHz (critical path = serial `argmax_stream` chain). Tree arg-max planned.
+  All 16 DSPs are in the requant multipliers (33x32); the INT8 PE multipliers map to LUTs.
+- `$readmemh`/`$fopen` resolve paths relative to the simulator cwd: `run_sim.ps1` copies `mem/*.hex` into the work dir,
+  and `create_project.tcl` adds them as "Memory Initialization Files" (Vivado copies those into the xsim run dir).
+- An open xsim GUI locks `sim/work/<run>`; `run_sim.ps1` then stops with "is in use" (it renames before deleting, so nothing is half-deleted).
+- Write tool: `\uXXXX` escapes in Python source get turned into the literal characters (fine, files are UTF-8).
 
 ## Git
 Remote `origin` = github.com/Harshit1794/TPU_sim, branch `main`. `sim/work/` and `vivado/build/` are generated (ignored).

@@ -19,7 +19,10 @@ $Runs = @(
   @{ Test = 'tb_matmul_unit';  N = 4 },
   @{ Test = 'tb_matmul_unit';  N = 8 },
   @{ Test = 'tb_tpu_core';     N = 4 },
-  @{ Test = 'tb_tpu_core';     N = 8 }
+  @{ Test = 'tb_tpu_core';     N = 8 },
+  # trained network from mem/*.hex (python/build_all.py) vs. the Python golden model
+  @{ Test = 'tb_tpu_core_trained'; N = 4 },
+  @{ Test = 'tb_tpu_core_trained'; N = 8 }
 )
 
 $runner  = Join-Path $PSScriptRoot 'run_sim.ps1'

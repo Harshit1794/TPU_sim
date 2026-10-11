@@ -16,6 +16,8 @@
 
  Steps:  xvlog (compile SV)  ->  xelab (elaborate + set N)  ->  xsim (run)
  Output: sim\work\<Test>_N<N>\   (logs, snapshot, waves.wdb, csv dumps)
+ Data  : mem\*.hex (trained network + test vectors) is copied into the work
+         dir, because $readmemh opens files relative to the simulator's cwd.
  Exit code: 0 = TEST PASSED, 1 = failed / error
 =============================================================================
 #>
@@ -57,7 +59,18 @@ if (-not (Test-Path $TbFile)) {
 # ---------------------------------------------------------------------------
 $RunName = "${Test}_N$N"
 $WorkDir = Join-Path $SimDir "work\$RunName"
-if (Test-Path $WorkDir) { Remove-Item -Recurse -Force $WorkDir }
+if (Test-Path $WorkDir) {
+  # Rename first: Windows refuses to rename a folder while a file inside is open
+  # (e.g. an xsim GUI still showing this run), so nothing gets half-deleted.
+  $OldDir = "$WorkDir.old"
+  if (Test-Path $OldDir) { Remove-Item -Recurse -Force $OldDir -ErrorAction SilentlyContinue }
+  try { Rename-Item $WorkDir (Split-Path -Leaf $OldDir) -ErrorAction Stop }
+  catch {
+    Write-Host "ERROR: $WorkDir is in use. Is an xsim GUI for $RunName still open? Close it and re-run." -ForegroundColor Red
+    exit 1
+  }
+  Remove-Item -Recurse -Force $OldDir -ErrorAction SilentlyContinue
+}
 New-Item -ItemType Directory -Force -Path $WorkDir | Out-Null
 
 $Rel = '..\..\..'     # sim\work\<run>\  ->  repo root
@@ -77,6 +90,11 @@ function Invoke-Tool([string]$Tool, [string[]]$ToolArgs) {
     exit 1
   }
 }
+
+# $readmemh data files (trained network, test vectors) are opened from the
+# simulation working directory, so copy mem\*.hex next to the snapshot.
+$MemDir = Join-Path $RepoDir 'mem'
+if (Test-Path $MemDir) { Copy-Item (Join-Path $MemDir '*.hex') $WorkDir }
 
 if (-not $Quiet) { Write-Host "=== $RunName : compiling with $VivadoBin ===" -ForegroundColor Cyan }
 
