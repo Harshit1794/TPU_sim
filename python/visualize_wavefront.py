@@ -28,22 +28,10 @@ from pathlib import Path
 
 import numpy as np
 
-from gtpu_common import FIG_DIR, SIM_WORK, ensure_dirs
+from gtpu_common import FIG_DIR, SIM_WORK, STATE_NAMES, STATE_TEXT, ensure_dirs
 
-STATE_NAMES = ["IDLE", "LAYER", "TILE", "WLOAD", "XSTREAM", "WAITY", "REQ", "RQWAIT", "DONE"]
 STATE_COLORS = ["#dddddd", "#9467bd", "#8c564b", "#1f77b4", "#ff7f0e", "#2ca02c",
                 "#d62728", "#e377c2", "#7f7f7f"]
-STATE_TEXT = {
-    "LAYER":   "read this layer's descriptor (sizes, base addresses, m0/shift)",
-    "TILE":    "new output tile: clear the N accumulators",
-    "WLOAD":   "weight tile shifts DOWN into the PEs, one row per clock",
-    "XSTREAM": "input slice x[kt*N .. kt*N+N-1] enters the skew buffer",
-    "WAITY":   "activations move RIGHT, partial sums move DOWN (the wave)",
-    "REQ":     "accumulators + bias -> requantiser (x m0, >> shift, clamp)",
-    "RQWAIT":  "3-stage requant pipeline; INT8 results written back",
-    "DONE":    "inference finished: class = argmax of the last layer",
-    "IDLE":    "idle",
-}
 
 
 def load_csv(path):

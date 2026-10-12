@@ -27,6 +27,8 @@ python -m pip install -r python/requirements.txt                               #
 python python/build_all.py              # synth data -> train -> quantise -> golden -> mem/*.hex (seeded, ~10 s)
 python python/visualize_wavefront.py    # GIFs/PNG from sim/work/tb_tpu_core_trained_N4/pe_trace.csv
 python python/golden_model.py --explain 10   # integer trace of one test gesture
+python python/dashboard_server.py       # browser dashboard on http://127.0.0.1:8305 (--selftest, --python-only)
+python python/tpu_sim_runner.py --n 4 --count 100   # RTL (xsim) on test gestures from the command line
 ```
 Vivado 2025.1 is at `C:\Xilinx\2025.1\Vivado\bin` (not on PATH; the scripts find it).
 
@@ -56,6 +58,13 @@ Vivado 2025.1 is at `C:\Xilinx\2025.1\Vivado\bin` (not on PATH; the scripts find
   and `create_project.tcl` adds them as "Memory Initialization Files" (Vivado copies those into the xsim run dir).
 - An open xsim GUI locks `sim/work/<run>`; `run_sim.ps1` then stops with "is in use" (it renames before deleting, so nothing is half-deleted).
 - Write tool: `\uXXXX` escapes in Python source get turned into the literal characters (fine, files are UTF-8).
+- Dashboard: `tb_tpu_core_trained.sv` is ALSO the dashboard engine (via `tpu_sim_runner.py`, snapshot cached in
+  `sim/work/dashboard_N<N>/`, keyed on a sha1 of the RTL/TB sources). Keep its file contract: `test_vectors.hex`,
+  `test_golden.hex` (label 0xFE = unlabelled), `results.csv`, `pe_trace.csv`. After TB changes run
+  `python python/dashboard_server.py --selftest` as well as `run_all.ps1`.
+- Headless screenshots of the dashboard: Chrome with `--headless=new --user-data-dir=<temp>` (a separate profile is
+  required while the user's Chrome is open) and `?demo=1[&n=8]`; `--virtual-time-budget` waits for the xsim fetches.
 
 ## Git
 Remote `origin` = github.com/Harshit1794/TPU_sim, branch `main`. `sim/work/` and `vivado/build/` are generated (ignored).
+Milestones 1-3 (core, trained network, dashboard) are on `main` and pushed (2026-10-12). Commit/push only when the user asks.

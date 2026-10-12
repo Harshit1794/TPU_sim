@@ -19,6 +19,11 @@
 //   - The first inference is traced cycle-by-cycle into pe_trace.csv
 //     (FSM state, every PE's activation / weight / partial sum, skewed inputs,
 //     array outputs, accumulators) for python/visualize_wavefront.py.
+//   - Every inference is logged to results.csv (RTL logits, class, cycles,
+//     active PE-cycles, tiles, stalled, bit-exact match) for the dashboard
+//     (python/tpu_sim_runner.py).
+//   - Label byte 0xFE = "unlabelled" (e.g. a hand-drawn dashboard input): the
+//     vector is still checked bit-exact but excluded from accuracy/confusion.
 //
 //   File lookup: all .hex files are opened from the simulation working
 //   directory. sim/run_sim.ps1 copies mem/*.hex there; the Vivado GUI project
@@ -145,6 +150,10 @@ module tb_tpu_core_trained #(
     end
   end
 
+  // ---------------- per-vector results -> results.csv (read by python/tpu_sim_runner.py) ----------------
+  int                       fd_res;
+  logic signed [DATA_W-1:0] rtl_logit [OUT_DIM];   // INT8 outputs as read back from the core
+
   task automatic open_trace();
     fd_trace = $fopen("pe_trace.csv", "w");
     $fwrite(fd_trace, "cycle,state,layer,mt,kt,w_load,x_valid,y_valid,act_we");
@@ -204,8 +213,8 @@ module tb_tpu_core_trained #(
       @(negedge clk);
       for (int j = 0; j < N; j++) begin
         exp_logit = $signed(gold[(mt*N + j)*DATA_W +: DATA_W]);
-        check($sformatf("vec %0d logit[%0d]", v, mt*N + j),
-              $signed(res_rdata[j*DATA_W +: DATA_W]), exp_logit);
+        rtl_logit[mt*N + j] = $signed(res_rdata[j*DATA_W +: DATA_W]);
+        check($sformatf("vec %0d logit[%0d]", v, mt*N + j), rtl_logit[mt*N + j], exp_logit);
       end
     end
     exp_cls   = gold[71:64];
@@ -220,14 +229,14 @@ module tb_tpu_core_trained #(
   initial begin
     int unsigned cycles, ref_cycles;
     int unsigned confusion [NUM_CLASSES][NUM_CLASSES];
-    int unsigned correct, golden_correct;
+    int unsigned correct, golden_correct, n_labelled, err_before;
     int          label;
     real         util;
     string       line;
 
     cfg_we = 0; cfg_sel = SEL_WEIGHT; cfg_addr = 0; cfg_wdata = '0;
     start = 0; res_addr = 0;
-    correct = 0; golden_correct = 0;
+    correct = 0; golden_correct = 0; n_labelled = 0;
     foreach (confusion[i, j]) confusion[i][j] = 0;
 
     if (N != 4 && N != 8) $fatal(1, "hex files exist only for N = 4 and N = 8");
@@ -249,9 +258,16 @@ module tb_tpu_core_trained #(
 
     open_trace();
 
+    fd_res = $fopen("results.csv", "w");
+    if (fd_res == 0) $fatal(1, "cannot create results.csv");
+    $fwrite(fd_res, "vec,label,cls,score");
+    for (int j = 0; j < OUT_DIM; j++) $fwrite(fd_res, ",logit_%0d", j);
+    $fwrite(fd_res, ",cycles,active,tiles,stalled,match\n");
+
     for (int v = 0; v < num_vec; v++) begin
       trace_on   = (v == 0);
       stall_mode = (v % 10 == 5);           // some inferences in single-step style
+      err_before = n_errors;
       run_inference(v, cycles);
       trace_on   = 0;
 
@@ -263,30 +279,45 @@ module tb_tpu_core_trained #(
       end
 
       label = gold_mem[v][79:72];
-      if (class_idx < NUM_CLASSES) confusion[label][class_idx]++;
-      if (class_idx == label) correct++;
-      if (gold_mem[v][71:64] == label) golden_correct++;
+      if (label < NUM_CLASSES) begin        // 0xFE = unlabelled: bit-exact checked, no accuracy
+        n_labelled++;
+        if (class_idx < NUM_CLASSES) confusion[label][class_idx]++;
+        if (class_idx == label) correct++;
+        if (gold_mem[v][71:64] == label) golden_correct++;
+      end
+
+      // stalled: stall_mode itself was already cleared inside run_inference
+      $fwrite(fd_res, "%0d,%0d,%0d,%0d", v, label, class_idx, class_score);
+      for (int j = 0; j < OUT_DIM; j++) $fwrite(fd_res, ",%0d", rtl_logit[j]);
+      $fwrite(fd_res, ",%0d,%0d,%0d,%0d,%0d\n", cycles, perf_active, perf_tiles,
+              (v % 10 == 5), (n_errors == err_before));
     end
     $fclose(fd_trace);
+    $fclose(fd_res);
 
     $display("  inference cycles      : %0d (= %0.2f us @ 100 MHz, %0.2f us @ 50 MHz)",
              ref_cycles, ref_cycles / 100.0, ref_cycles / 50.0);
     $display("  PE utilisation        : %0.1f %%", util);
-    $display("  RTL accuracy          : %0d / %0d = %0.2f %%  (vs. true labels)",
-             correct, num_vec, 100.0 * correct / num_vec);
-    $display("  Python golden accuracy: %0d / %0d = %0.2f %%  (must be identical)",
-             golden_correct, num_vec, 100.0 * golden_correct / num_vec);
-    $display("  confusion matrix (rows = true gesture, columns = TPU answer):");
-    line = "            ";
-    for (int c = 0; c < NUM_CLASSES; c++) line = {line, $sformatf("%6s", CLASS_NAME[c])};
-    $display("%s", line);
-    for (int t = 0; t < NUM_CLASSES; t++) begin
-      line = $sformatf("      %-6s", CLASS_NAME[t]);
-      for (int c = 0; c < NUM_CLASSES; c++) line = {line, $sformatf("%6d", confusion[t][c])};
+    if (n_labelled > 0) begin
+      $display("  RTL accuracy          : %0d / %0d = %0.2f %%  (vs. true labels)",
+               correct, n_labelled, 100.0 * correct / n_labelled);
+      $display("  Python golden accuracy: %0d / %0d = %0.2f %%  (must be identical)",
+               golden_correct, n_labelled, 100.0 * golden_correct / n_labelled);
+      $display("  confusion matrix (rows = true gesture, columns = TPU answer):");
+      line = "            ";
+      for (int c = 0; c < NUM_CLASSES; c++) line = {line, $sformatf("%6s", CLASS_NAME[c])};
       $display("%s", line);
+      for (int t = 0; t < NUM_CLASSES; t++) begin
+        line = $sformatf("      %-6s", CLASS_NAME[t]);
+        for (int c = 0; c < NUM_CLASSES; c++) line = {line, $sformatf("%6d", confusion[t][c])};
+        $display("%s", line);
+      end
+    end else begin
+      $display("  (no labelled inputs: accuracy / confusion matrix skipped)");
     end
     check("RTL accuracy == golden accuracy", correct, golden_correct);
     $display("  pe_trace.csv written (first inference, %0d cycles)", ref_cycles);
+    $display("  results.csv written (%0d vectors)", num_vec);
     report($sformatf("tb_tpu_core_trained (N=%0d)", N));
     $finish;
   end

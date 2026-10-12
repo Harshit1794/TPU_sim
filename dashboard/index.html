@@ -1,0 +1,132 @@
+<!doctype html>
+<!-- ===========================================================================
+     dashboard/index.html - GestureTPU simulation dashboard (page skeleton)
+     Served by python/dashboard_server.py (python python/dashboard_server.py).
+     All content is filled in by js/app.js; no external libraries, works offline.
+     =========================================================================== -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GestureTPU · simulation dashboard</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <h1><span class="chip-mark"></span>GestureTPU · simulation dashboard</h1>
+      <p>INT8 weight-stationary systolic array · 16 → 16 (ReLU) → 5 MLP · ultrasonic hand gestures ·
+         real Verilog in Vivado xsim, checked bit-exact against the Python golden model</p>
+    </div>
+    <div class="chips" id="chips"></div>
+  </header>
+  <div id="banners"></div>
+
+  <main>
+    <!-- 1. input -->
+    <section class="card" id="card-input">
+      <h2><span class="step">1</span>Input gesture</h2>
+      <p class="sub">16 distance samples from the HC-SR04 (one every 50 ms = 0.8 s window), coded as
+        INT8: 1 step = 0.5 cm, 127 = no echo. <b>Drag across the chart to draw your own gesture.</b></p>
+      <div class="row" id="class-pills"></div>
+      <div class="row">
+        <label class="field" title="extra tremor, missed echoes and spurious echoes on top of the training distribution">
+          noise <input type="range" id="noise" min="0" max="1" step="0.05" value="0">
+          <span id="noise-val" class="mono">0.00</span></label>
+        <label class="field">seed <input type="number" id="seed" placeholder="random"></label>
+        <button class="btn" id="btn-generate">Generate</button>
+        <span class="spacer"></span>
+        <label class="field">test # <input type="number" id="test-index" min="0" value="0"></label>
+        <button class="btn" id="btn-test">Load</button>
+        <button class="btn" id="btn-clear" title="all samples = no echo">Clear</button>
+      </div>
+      <svg id="editor" class="array-svg" viewBox="0 0 620 300" role="img"
+           aria-label="16-sample gesture editor"></svg>
+      <div class="row small"><span class="muted">source:</span> <span id="input-source">-</span>
+        <span class="spacer"></span><span class="muted">true class:</span> <b id="input-label">-</b></div>
+      <textarea id="codes" class="mono" rows="1" spellcheck="false"
+                title="the 16 INT8 codes - you can paste your own"></textarea>
+    </section>
+
+    <!-- 2. prediction -->
+    <section class="card" id="card-predict">
+      <h2><span class="step">2</span>Prediction</h2>
+      <p class="sub">The Python golden model answers instantly while you edit. <b>Run on TPU</b> simulates the
+        actual Verilog (every clock cycle) and checks that it gives the identical answer.</p>
+      <div class="split">
+        <div id="golden"></div>
+        <div>
+          <div class="row">
+            <span class="muted small">array</span>
+            <div class="seg" id="run-n"><button data-n="4" class="on">4×4</button><button data-n="8">8×8</button></div>
+            <button class="btn primary big" id="btn-run">▶ Run on TPU</button>
+            <span id="run-timer" class="mono muted"></span>
+          </div>
+          <div id="rtl" style="margin-top:12px"></div>
+        </div>
+      </div>
+      <h3>Hidden layer (16 INT8 activations after ReLU)</h3>
+      <div id="hidden"></div>
+    </section>
+
+    <!-- 3. array -->
+    <section class="card wide" id="card-array">
+      <div class="row">
+        <div>
+          <h2><span class="step">3</span>Inside the TPU: cycle-by-cycle replay</h2>
+          <p class="sub" id="trace-source">Every number below was recorded from the RTL simulation.</p>
+        </div>
+        <span class="spacer"></span>
+        <span class="muted small">trace</span>
+        <div class="seg" id="trace-n"><button data-n="4" class="on">4×4</button><button data-n="8">8×8</button></div>
+      </div>
+      <div id="array-view"></div>
+    </section>
+
+    <!-- 4. batch -->
+    <section class="card wide" id="card-batch">
+      <h2><span class="step">4</span>Batch accuracy &amp; speed</h2>
+      <p class="sub">Run many gestures through the TPU in one simulation and compare with the labels.</p>
+      <div class="row">
+        <label class="field">engine
+          <select id="b-engine"><option value="rtl">RTL (xsim)</option><option value="golden">Python golden only</option></select></label>
+        <label class="field">inputs
+          <select id="b-source"><option value="test">test set</option><option value="synth">fresh synthetic</option></select></label>
+        <label class="field">count <input type="number" id="b-count" value="200" min="1" max="4000"></label>
+        <label class="field" id="b-offset-wrap">from # <input type="number" id="b-offset" value="0" min="0"></label>
+        <label class="field" id="b-noise-wrap">noise <input type="range" id="b-noise" min="0" max="1" step="0.05" value="0.3">
+          <span id="b-noise-val" class="mono">0.30</span></label>
+        <label class="field" id="b-seed-wrap">seed <input type="number" id="b-seed" value="1"></label>
+        <div class="seg" id="b-n"><button data-n="4" class="on">4×4</button><button data-n="8">8×8</button></div>
+        <button class="btn primary" id="btn-batch">▶ Run batch</button>
+        <span id="batch-timer" class="mono muted"></span>
+      </div>
+      <div id="batch-out" style="margin-top:14px"></div>
+    </section>
+
+    <!-- 5. compare -->
+    <section class="card wide" id="card-compare">
+      <div class="row">
+        <div>
+          <h2><span class="step">5</span>4×4 vs 8×8 array</h2>
+          <p class="sub">Same input, same trained network, two array sizes: where do the clock cycles go?</p>
+        </div>
+        <span class="spacer"></span>
+        <button class="btn primary" id="btn-compare">▶ Compare on current input</button>
+        <span id="compare-timer" class="mono muted"></span>
+      </div>
+      <div id="compare-out"></div>
+    </section>
+  </main>
+
+  <footer>
+    GestureTPU · ELP305 Computer Architecture · concepts: <span class="mono">TPU_explained.md</span> ·
+    files &amp; flow: <span class="mono">architecture_vivado.md</span> · keys in the replay:
+    <kbd>Space</kbd> play/pause, <kbd>←</kbd>/<kbd>→</kbd> step, <kbd>Shift</kbd>+<kbd>←</kbd>/<kbd>→</kbd> previous/next state
+  </footer>
+
+  <div id="tooltip"></div>
+  <div id="toasts"></div>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

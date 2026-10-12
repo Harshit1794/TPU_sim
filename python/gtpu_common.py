@@ -44,13 +44,42 @@ B_DEPTH = 1 << 6           # bias memory words
 MAX_LAYERS = 4
 
 # ---------------------------------------------------------------------------
+# Testbench file contract (tb/tb_tpu_core_trained.sv)
+# ---------------------------------------------------------------------------
+UNLABELLED = 0xFE          # label byte: input has no true class (hand-drawn)
+NO_ENTRY = 0xFF            # label byte the TB uses to find the end of the list
+TB_MAX_VEC = 4096          # size of the TB's vector arrays (MAX_VEC)
+CLOCKS_MHZ = (50, 100)     # 50 MHz meets timing today, 100 MHz needs the tree argmax
+
+# ---------------------------------------------------------------------------
+# Controller FSM (rtl/ctrl/tpu_controller.sv, enum order = trace "state" value)
+# ---------------------------------------------------------------------------
+STATE_NAMES = ["IDLE", "LAYER", "TILE", "WLOAD", "XSTREAM", "WAITY", "REQ", "RQWAIT", "DONE"]
+STATE_TEXT = {
+    "LAYER":   "read this layer's descriptor (sizes, base addresses, m0/shift)",
+    "TILE":    "new output tile: clear the N accumulators",
+    "WLOAD":   "weight tile shifts DOWN into the PEs, one row per clock",
+    "XSTREAM": "input slice x[kt*N .. kt*N+N-1] enters the skew buffer",
+    "WAITY":   "activations move RIGHT, partial sums move DOWN (the wave)",
+    "REQ":     "accumulators + bias -> requantiser (x m0, >> shift, clamp)",
+    "RQWAIT":  "3-stage requant pipeline; INT8 results written back",
+    "DONE":    "inference finished: class = argmax of the last layer",
+    "IDLE":    "idle",
+}
+
+# ---------------------------------------------------------------------------
+# Dashboard (python/dashboard_server.py)
+# ---------------------------------------------------------------------------
+DASH_PORT = 8305
+
+# ---------------------------------------------------------------------------
 # Repository paths
 # ---------------------------------------------------------------------------
 REPO = Path(__file__).resolve().parent.parent
 DATA_DIR = REPO / "data"
 SYNTH_DIR = DATA_DIR / "synthetic"     # train.npz / test.npz
 MODEL_DIR = DATA_DIR / "model"         # float_model.npz / int8_model.npz / *.json
-MEM_DIR = REPO / "mem"                 # .mem files loaded by the RTL / testbench
+MEM_DIR = REPO / "mem"                 # .hex files loaded by the RTL / testbench
 FIG_DIR = REPO / "docs" / "figures"    # plots and GIFs for the report / slides
 SIM_WORK = REPO / "sim" / "work"       # simulation output (pe_trace.csv lives here)
 
